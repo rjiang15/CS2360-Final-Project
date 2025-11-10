@@ -1,0 +1,16 @@
+Running precise_wikiqa_goodwiki_dynamic with model Llama-3.1-8B-Instruct
+Starting Inference for [meta-llama/Llama-3.1-8B-Instruct], Testset_N: (1, 9)
+generations_file_path output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/generation.jsonl
+Using vLLM Python API for full logit extraction...
+Using local model at: models/meta-llama--Llama-3.1-8B-Instruct
+Loading model models/meta-llama--Llama-3.1-8B-Instruct for full logit extraction...
+Loading checkpoint shards:   0%|          | 0/4 [00:00<?, ?it/s]Loading checkpoint shards:  25%|██▌       | 1/4 [00:01<00:03,  1.24s/it]Loading checkpoint shards:  50%|█████     | 2/4 [00:02<00:03,  1.54s/it]Loading checkpoint shards:  75%|███████▌  | 3/4 [00:03<00:01,  1.06s/it]Loading checkpoint shards: 100%|██████████| 4/4 [00:03<00:00,  1.44it/s]Loading checkpoint shards: 100%|██████████| 4/4 [00:03<00:00,  1.11it/s]
+Vocabulary size: 128256
+Generating with full logits:   0%|          | 0/1 [00:00<?, ?it/s]Generating with full logits: 100%|██████████| 1/1 [00:03<00:00,  3.97s/it]Generating with full logits: 100%|██████████| 1/1 [00:03<00:00,  3.97s/it]
+Saving full logit vectors to: output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/generation_logprobs.jsonl
+Saving top-20 logits to: output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/generation_top20_logprobs.jsonl
+Saved full logit vectors for 1 generations
+  Full file size: 641.90 MB
+  Top-20 file size: 0.25 MB
+  Vocabulary size: 128256
+Inference completed

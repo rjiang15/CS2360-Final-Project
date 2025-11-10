@@ -1,0 +1,70 @@
+============================================================
+PreciseWikiQA Evaluation (Sequential - Single GPU)
+============================================================
+Running in 3 phases to handle single GPU constraint:
+  Phase 1: Generate questions (LLaMA-3.1-70B-AWQ-INT4)
+  Phase 2: Run inference (LLaMA-3.1-8B)
+  Phase 3: Evaluate results (LLaMA-3.1-70B-AWQ-INT4)
+============================================================
+
+============================================================
+PHASE 1: Generate Test Questions with LLaMA-3.1-70B-AWQ-INT4
+============================================================
+Starting LLaMA-3.1-70B-AWQ-INT4 server...
+  GPU Memory: 90% (~85 GB for excellent KV cache)
+LLaMA 70B AWQ server started with PID: 693767
+  Log: logs/llama_70b_awq_server.log
+Waiting for LLaMA-3.1-70B-AWQ server on port 8002 to be ready...
+  Still waiting... (10/60)
+  Still waiting... (20/60)
+✓ LLaMA-3.1-70B-AWQ server is ready!
+
+Running question generation...
+Running precise_wikiqa_goodwiki_dynamic with model Llama-3.1-8B-Instruct
+data/precise_qa/save/qa_goodwiki_Llama-3.1-8B-Instruct_dynamic.jsonl
+DATA EXISTS!! Reading from existing file  10
+Data size mismatch! N=1, Data size= 10
+✓ Question generation complete
+Stopping LLaMA-3.1-70B-AWQ server (PID: 693767)...
+✓ LLaMA-3.1-70B-AWQ server stopped
+Waiting 5 seconds for GPU memory to clear...
+
+============================================================
+PHASE 2: Run Inference with LLaMA-3.1-8B
+============================================================
+
+Running model inference with full logit extraction...
+  Using vLLM Python API (direct model loading, no server)
+  This will save full vocabulary logprobs for each generated token
+`torch_dtype` is deprecated! Use `dtype` instead!
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/tasks/shortform/precise_wikiqa.py", line 299, in <module>
+    exp.run_exp(
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/utils/exp.py", line 52, in run_exp
+    results = lm.batch_generate_with_full_logits(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/utils/lm.py", line 163, in batch_generate_with_full_logits
+    model = AutoModelForCausalLM.from_pretrained(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/venv/lib/python3.12/site-packages/transformers/models/auto/auto_factory.py", line 604, in from_pretrained
+    return model_class.from_pretrained(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/venv/lib/python3.12/site-packages/transformers/modeling_utils.py", line 277, in _wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/venv/lib/python3.12/site-packages/transformers/modeling_utils.py", line 4806, in from_pretrained
+    raise ValueError(
+ValueError: Using a `device_map`, `tp_plan`, `torch.device` context manager or setting `torch.set_default_device(device)` requires `accelerate`. You can install it with `pip install accelerate`
+Running precise_wikiqa_goodwiki_dynamic with model Llama-3.1-8B-Instruct
+Starting Inference for [meta-llama/Llama-3.1-8B-Instruct], Testset_N: (1, 9)
+generations_file_path output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/generation.jsonl
+Using vLLM Python API for full logit extraction...
+Using local model at: models/meta-llama--Llama-3.1-8B-Instruct
+Loading model models/meta-llama--Llama-3.1-8B-Instruct for full logit extraction...
+
+============================================================
+Cleaning up...
+============================================================
+Cleanup complete!

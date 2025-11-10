@@ -1,0 +1,28 @@
+development
+
+data/wikirank/*.txt
+# data/wiki_data/*.jsonl
+# data/wiki_data/*.txt
+# data/wiki_data/.cache/*
+data/wiki_data/
+data/nonexistent_refusal
+scripts/data_download-full.sh
+
+utils/__pycache__/
+__pycache__/
+data/longwiki
+data/nonsense_all
+data/precise_qa
+
+debug.ipynb
+
+output/
+models/
+*.md
+!README.md
+!CODE_OF_CONDUCT.md
+!CHANGELOG.md
+!CONTRIBUTING.md
+
+venv/
+logs/
