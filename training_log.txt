@@ -1,0 +1,21 @@
+Using device: cuda
+
+Loading dataset...
+Loaded 200 samples
+  Hallucinated: 157
+  Not hallucinated: 43
+
+Dataset split:
+  Training:   160 samples
+  Validation: 40 samples
+
+Creating MLP model...
+Model parameters: 137,474
+Using class weights: [2.3255813 0.6369427]
+Traceback (most recent call last):
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/train_hallucination_detector.py", line 689, in <module>
+    main()
+  File "/home/oligo/Documents/Personal Repositories/Coursework/CS 2360/HalluLens/train_hallucination_detector.py", line 558, in main
+    scheduler = ReduceLROnPlateau(optimizer, mode='max', factor=0.5, patience=5, verbose=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ReduceLROnPlateau.__init__() got an unexpected keyword argument 'verbose'

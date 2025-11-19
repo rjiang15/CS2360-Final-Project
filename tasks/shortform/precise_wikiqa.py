@@ -117,8 +117,12 @@ class PreciseQAEval:
         self.output_path = f'output/{TASKNAME}/{self.model_name}'
         self.test_df = pd.read_json(generations_file_path, lines=True)
 
-        self.abtention_evaluator = 'hugging-quants/Meta-Llama-3.1-70B-Instruct-AWQ-INT4'
-        self.halu_evaluator = 'hugging-quants/Meta-Llama-3.1-70B-Instruct-AWQ-INT4'
+        # Use environment variable for evaluator model if set, otherwise use default
+        default_evaluator = 'hugging-quants/Meta-Llama-3.1-70B-Instruct-AWQ-INT4'
+        evaluator_model = os.environ.get('EVALUATOR_MODEL_NAME', default_evaluator)
+
+        self.abtention_evaluator = evaluator_model
+        self.halu_evaluator = evaluator_model
 
     def eval_abstention(self, evaluator):
         print("Start abstantion evaluation")

@@ -132,20 +132,23 @@ def call_vllm_with_full_logits(prompt, model, temperature=0.0, top_p=1.0, max_to
         'finish_reason': choice.get('finish_reason', '')
     }
 
-def batch_generate_with_full_logits(prompts, model_path, temperature=0.0, top_p=1.0, max_tokens=512):
+def batch_generate_with_full_logits(prompts, model_path, temperature=0.0, top_p=1.0, max_tokens=512,
+                                     logprobs_file=None, top20_file=None):
     """
     Generate text with FULL vocabulary logit vectors (all 128256 tokens for LLaMA-3.1).
 
     This uses transformers library to access raw model logits before sampling.
     vLLM's API only supports top-k logprobs, so we need direct model access.
 
-    Returns a list of dicts with 'text', 'token_ids', and 'logits_per_token'
-    where logits_per_token contains full vocab_size logit vectors for each position.
+    If logprobs_file and top20_file are provided, writes incrementally to disk to avoid OOM.
+    Returns a list of dicts with 'text' only (logprobs written to files).
     """
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from tqdm import tqdm
     import os
+    import json
+    import numpy as np
 
     # Map model identifiers to local paths if needed
     local_model_path = model_path
@@ -170,9 +173,13 @@ def batch_generate_with_full_logits(prompts, model_path, temperature=0.0, top_p=
     vocab_size = model.config.vocab_size
     print(f"Vocabulary size: {vocab_size}")
 
+    # Open output files for incremental writing
+    f_full = open(logprobs_file, 'w') if logprobs_file else None
+    f_top20 = open(top20_file, 'w') if top20_file else None
+
     results = []
 
-    for prompt in tqdm(prompts, desc="Generating with full logits"):
+    for idx, prompt in enumerate(tqdm(prompts, desc="Generating with full logits")):
         # Tokenize input
         inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
         input_ids = inputs["input_ids"]
@@ -245,13 +252,58 @@ def batch_generate_with_full_logits(prompts, model_path, temperature=0.0, top_p=
             # For efficiency, we store the full numpy array instead of dict
             logprobs_per_token.append(log_probs.numpy().tolist())
 
+        # Write to files incrementally if provided (to avoid OOM)
+        if f_full:
+            full_record = {
+                'index': idx,
+                'prompt': prompt,
+                'text': generated_text,
+                'token_ids': generated_ids,
+                'logprobs_per_token': logprobs_per_token,
+                'vocab_size': vocab_size
+            }
+            f_full.write(json.dumps(full_record) + '\n')
+            f_full.flush()  # Ensure data is written to disk
+
+        if f_top20:
+            # Extract top-20 for each token
+            top20_logprobs_per_token = []
+            for logprobs_array in logprobs_per_token:
+                logprobs_np = np.array(logprobs_array)
+                top20_indices = np.argsort(logprobs_np)[-20:][::-1]
+                top20_values = logprobs_np[top20_indices]
+
+                top20_logprobs_per_token.append([
+                    {'token_id': int(idx_token), 'logprob': float(val)}
+                    for idx_token, val in zip(top20_indices, top20_values)
+                ])
+
+            top20_record = {
+                'index': idx,
+                'prompt': prompt,
+                'text': generated_text,
+                'token_ids': generated_ids,
+                'top20_logprobs_per_token': top20_logprobs_per_token,
+            }
+            f_top20.write(json.dumps(top20_record) + '\n')
+            f_top20.flush()
+
+        # Store only text in memory (not logprobs)
         results.append({
             'text': generated_text,
-            'token_ids': generated_ids,
-            'logprobs_per_token': logprobs_per_token,  # List of full vocab_size arrays
         })
 
-    # Clean up
+        # Free memory after each generation
+        del all_logits, logprobs_per_token
+        torch.cuda.empty_cache()
+
+    # Close files
+    if f_full:
+        f_full.close()
+    if f_top20:
+        f_top20.close()
+
+    # Clean up model
     del model
     torch.cuda.empty_cache()
 

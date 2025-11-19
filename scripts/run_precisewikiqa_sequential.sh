@@ -149,7 +149,7 @@ LLAMA_70B_PID=""
 # Model configuration for the script
 MODEL="meta-llama/Llama-3.1-8B-Instruct"
 MODE="dynamic"
-N=1000
+N=200
 
 # Log initial banner
 log_msg "============================================================"
@@ -193,7 +193,8 @@ run_logged "Question Generation (N=$N)" \
         --wiki_src goodwiki \
         --mode $MODE \
         --inference_method vllm \
-        --N $N
+        --N $N \
+        --reuse_existing_questions
 
 # Stop LLaMA 70B server to free GPU memory
 stop_server "$LLAMA_70B_PID" "LLaMA-3.1-70B-AWQ"
@@ -221,7 +222,8 @@ run_logged "Inference with Full Logits (N=$N)" \
         --mode $MODE \
         --inference_method vllm \
         --N $N \
-        --save_logprobs
+        --save_logprobs \
+        --reuse_existing_questions
 
 log_msg "Waiting 5 seconds for GPU memory to clear..."
 sleep 5

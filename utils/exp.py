@@ -47,18 +47,27 @@ def run_exp(
         port = None
 
         if save_logprobs:
-            # Use vLLM Python API for full vocabulary logits
-            print("Using vLLM Python API for full logit extraction...")
+            # Use transformers library for full vocabulary logits extraction
+            # Files are written incrementally to avoid OOM
+            print("Using transformers library for full logit extraction...")
+
+            logprobs_file_path = generations_file_path.replace('.jsonl', '_logprobs.jsonl')
+            top20_file_path = generations_file_path.replace('.jsonl', '_top20_logprobs.jsonl')
+
+            print(f'Writing full logit vectors incrementally to: {logprobs_file_path}')
+            print(f'Writing top-20 logits incrementally to: {top20_file_path}')
+
             results = lm.batch_generate_with_full_logits(
                 prompts,
                 model_path=model_path,
                 temperature=0.0,
                 top_p=1.0,
-                max_tokens=max_tokens
+                max_tokens=max_tokens,
+                logprobs_file=logprobs_file_path,
+                top20_file=top20_file_path
             )
-            # Extract text and logprobs separately
+            # Extract text only (logprobs already written to disk)
             all_prompts["generation"] = [r['text'] for r in results]
-            logprobs_data = results  # Contains full logits data
         else:
             # Use server API for regular generation (faster)
             all_prompts["generation"] = thread_map(
@@ -80,66 +89,22 @@ def run_exp(
     # save the results
     all_prompts.to_json(generations_file_path, lines=True, orient="records")
 
-    # Save logprobs data separately if requested
-    if save_logprobs and 'logprobs_data' in locals():
-        import numpy as np
+    # Report logprobs file sizes if saved
+    if save_logprobs:
         import os
 
         logprobs_file_path = generations_file_path.replace('.jsonl', '_logprobs.jsonl')
         top20_file_path = generations_file_path.replace('.jsonl', '_top20_logprobs.jsonl')
 
-        print(f'Saving full logit vectors to: {logprobs_file_path}')
-        print(f'Saving top-20 logits to: {top20_file_path}')
+        # Calculate and report file sizes (files already written incrementally)
+        if os.path.exists(logprobs_file_path):
+            full_size_mb = os.path.getsize(logprobs_file_path) / (1024 * 1024)
+            print(f'\nLogprobs files saved successfully:')
+            print(f'  Full file: {logprobs_file_path} ({full_size_mb:.2f} MB)')
 
-        # Save both full and top-20 versions
-        with open(logprobs_file_path, 'w') as f_full, open(top20_file_path, 'w') as f_top20:
-            for i, logprob_data in enumerate(logprobs_data):
-                # Full version - save as-is
-                full_record = {
-                    'index': i,
-                    'prompt': prompts[i],
-                    'text': logprob_data['text'],
-                    'token_ids': logprob_data['token_ids'],
-                    'logprobs_per_token': logprob_data['logprobs_per_token'],  # Full vocab_size arrays
-                    'vocab_size': len(logprob_data['logprobs_per_token'][0]) if logprob_data['logprobs_per_token'] else 0
-                }
-                f_full.write(json.dumps(full_record) + '\n')
-
-                # Top-20 version - extract top 20 for each token
-                top20_logprobs_per_token = []
-                for logprobs_array in logprob_data['logprobs_per_token']:
-                    # Convert to numpy array
-                    logprobs_np = np.array(logprobs_array)
-
-                    # Get top 20 indices
-                    top20_indices = np.argsort(logprobs_np)[-20:][::-1]
-                    top20_values = logprobs_np[top20_indices]
-
-                    # Store as list of (token_id, logprob) tuples
-                    top20_logprobs_per_token.append([
-                        {'token_id': int(idx), 'logprob': float(val)}
-                        for idx, val in zip(top20_indices, top20_values)
-                    ])
-
-                top20_record = {
-                    'index': i,
-                    'prompt': prompts[i],
-                    'text': logprob_data['text'],
-                    'token_ids': logprob_data['token_ids'],
-                    'top20_logprobs_per_token': top20_logprobs_per_token,  # Top 20 per token
-                }
-                f_top20.write(json.dumps(top20_record) + '\n')
-
-        # Calculate and report file sizes
-        full_size_mb = os.path.getsize(logprobs_file_path) / (1024 * 1024)
-        top20_size_mb = os.path.getsize(top20_file_path) / (1024 * 1024)
-
-        print(f'Saved full logit vectors for {len(logprobs_data)} generations')
-        print(f'  Full file size: {full_size_mb:.2f} MB')
-        print(f'  Top-20 file size: {top20_size_mb:.2f} MB')
-        if logprobs_data and logprobs_data[0]['logprobs_per_token']:
-            vocab_size = len(logprobs_data[0]['logprobs_per_token'][0])
-            print(f'  Vocabulary size: {vocab_size}')
+        if os.path.exists(top20_file_path):
+            top20_size_mb = os.path.getsize(top20_file_path) / (1024 * 1024)
+            print(f'  Top-20 file: {top20_file_path} ({top20_size_mb:.2f} MB)')
 
     if return_gen:
         return all_prompts

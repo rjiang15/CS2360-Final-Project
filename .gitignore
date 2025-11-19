@@ -26,3 +26,10 @@ models/
 
 venv/
 logs/
+
+*.pt
+*.json
+*.jsonl
+*.npy
+*.npz
+*.csv
