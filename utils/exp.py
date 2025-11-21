@@ -21,7 +21,8 @@ def run_exp(
     max_workers=64,
     max_tokens=512,
     return_gen = False,
-    save_logprobs=False
+    save_logprobs=False,
+    save_top20_only=False
 ):  
     if not generations_file_path:
         base_path = Path(base_path)
@@ -49,13 +50,17 @@ def run_exp(
         if save_logprobs:
             # Use transformers library for full vocabulary logits extraction
             # Files are written incrementally to avoid OOM
-            print("Using transformers library for full logit extraction...")
+            print("Using transformers library for logit extraction...")
 
-            logprobs_file_path = generations_file_path.replace('.jsonl', '_logprobs.jsonl')
             top20_file_path = generations_file_path.replace('.jsonl', '_top20_logprobs.jsonl')
 
-            print(f'Writing full logit vectors incrementally to: {logprobs_file_path}')
-            print(f'Writing top-20 logits incrementally to: {top20_file_path}')
+            if save_top20_only:
+                logprobs_file_path = None
+                print(f'Writing top-20 logits only to: {top20_file_path}')
+            else:
+                logprobs_file_path = generations_file_path.replace('.jsonl', '_logprobs.jsonl')
+                print(f'Writing full logit vectors incrementally to: {logprobs_file_path}')
+                print(f'Writing top-20 logits incrementally to: {top20_file_path}')
 
             results = lm.batch_generate_with_full_logits(
                 prompts,
@@ -93,14 +98,16 @@ def run_exp(
     if save_logprobs:
         import os
 
-        logprobs_file_path = generations_file_path.replace('.jsonl', '_logprobs.jsonl')
         top20_file_path = generations_file_path.replace('.jsonl', '_top20_logprobs.jsonl')
 
-        # Calculate and report file sizes (files already written incrementally)
-        if os.path.exists(logprobs_file_path):
-            full_size_mb = os.path.getsize(logprobs_file_path) / (1024 * 1024)
-            print(f'\nLogprobs files saved successfully:')
-            print(f'  Full file: {logprobs_file_path} ({full_size_mb:.2f} MB)')
+        print(f'\nLogprobs files saved successfully:')
+
+        if not save_top20_only:
+            logprobs_file_path = generations_file_path.replace('.jsonl', '_logprobs.jsonl')
+            # Calculate and report file sizes (files already written incrementally)
+            if os.path.exists(logprobs_file_path):
+                full_size_mb = os.path.getsize(logprobs_file_path) / (1024 * 1024)
+                print(f'  Full file: {logprobs_file_path} ({full_size_mb:.2f} MB)')
 
         if os.path.exists(top20_file_path):
             top20_size_mb = os.path.getsize(top20_file_path) / (1024 * 1024)

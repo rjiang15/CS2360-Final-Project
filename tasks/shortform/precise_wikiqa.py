@@ -259,12 +259,14 @@ if __name__ == '__main__':
     parser.add_argument('--qa_output_path', type=str, default='', help='default to be empty if not specified')
     parser.add_argument('--N', type=int, default=5000)
     parser.add_argument('--save_logprobs', default=False, action='store_true', help='Save full logit vectors for each generated token')
+    parser.add_argument('--save_top20_only', default=False, action='store_true', help='Only save top-20 logits (not full vocabulary)')
     parser.add_argument('--reuse_existing_questions', default=False, action='store_true', help='Reuse existing questions instead of generating N additional questions')
+    parser.add_argument('--output_folder', type=str, default='', help='Custom output folder name (e.g., newgen1000)')
     args = parser.parse_args()
 
     # get base path
     base_path = os.path.dirname(os.path.abspath(__name__))
-    TASKNAME=f'precise_wikiqa_{args.wiki_src}_{args.mode}'
+    TASKNAME = args.output_folder if args.output_folder else f'precise_wikiqa_{args.wiki_src}_{args.mode}'
 
     model_name = args.model.split("/")[-1]
     print(f"Running {TASKNAME} with model {model_name}")
@@ -344,7 +346,8 @@ if __name__ == '__main__':
                     inference_method=args.inference_method, \
                     max_tokens=args.max_inference_tokens,
                     max_workers=args.inf_batch_size,
-                    save_logprobs=args.save_logprobs)
+                    save_logprobs=args.save_logprobs,
+                    save_top20_only=args.save_top20_only)
         print('Inference completed')
 
     if args.do_eval:

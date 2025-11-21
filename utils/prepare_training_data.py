@@ -44,7 +44,7 @@ def process_logprobs_streaming(
     eval_results: Dict,
     output_dir: Path,
     use_full: bool = False,
-    compression_level: int = 6
+    compression_level: int = 0
 ) -> pd.DataFrame:
     """
     Process logprobs file line-by-line to avoid memory issues.
@@ -97,9 +97,14 @@ def process_logprobs_streaming(
     hallucinated_list = eval_results.get('halu_test_res', [])
     correctness_list = eval_results.get('is_hallucinated_raw_generation', [])
 
+    # Count total lines for progress bar
+    with open(logprobs_path, 'r') as f:
+        total_samples = sum(1 for _ in f)
+    print(f"Found {total_samples} samples to process")
+
     # Process line by line
     with open(logprobs_path, 'r') as f:
-        for line_num, line in enumerate(tqdm(f, total=200, desc="Processing samples")):
+        for line_num, line in enumerate(tqdm(f, total=total_samples, desc="Processing samples")):
             data = json.loads(line)
 
             index = data['index']
@@ -448,7 +453,7 @@ def main():
     parser.add_argument(
         '--compression_level',
         type=int,
-        default=6,
+        default=0,
         choices=range(0, 10),
         help='Compression level (0-9). 0=none, 9=maximum. Default: 6. '
              'Higher compression = smaller files but slower I/O.'
@@ -515,7 +520,7 @@ def main():
     print(f"\nOutput files:")
     print(f"  {processed_output_dir}/metadata.csv")
     print(f"  {processed_output_dir}/summary.json")
-    print(f"  {processed_output_dir}/logprobs_{mode}/sample_*.npz (200 files)")
+    print(f"  {processed_output_dir}/logprobs_{mode}/sample_*.npz ({len(df)} files)")
     print(f"  {processed_output_dir}/pytorch_dataset_example.py")
     print(f"\nNext steps:")
     print(f"  1. Review summary.json for dataset statistics")
