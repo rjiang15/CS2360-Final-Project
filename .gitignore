@@ -23,6 +23,7 @@ models/
 !CODE_OF_CONDUCT.md
 !CHANGELOG.md
 !CONTRIBUTING.md
+!MODEL_ARCHITECTURE.md
 
 venv/
 logs/
