@@ -95,6 +95,7 @@ def calculate_transformer_params(
 # Define scaling configurations (depth-focused)
 # Format: {name: (d_model, num_layers, nhead)}
 # Width scales from 256 to 512, with heavy emphasis on depth
+# The nhead scaling is somewhat residual, never actually applied so left as 8 for all
 SCALING_CONFIGS = {
     '10M': (256, 12, 8),     # ~9.6M params
     '20M': (288, 19, 8),     # ~19.8M params

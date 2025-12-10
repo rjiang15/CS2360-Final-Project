@@ -1,139 +1,143 @@
-# HalluLens: LLM Hallucination Benchmark
-*Yejin Bang, Ziwei Ji, Alan Schelten, Anthony Hartshorn, Tara Fowler, Cheng Zhang, Nicola Cancedda, Pascale Fung*
+# HalluLens Workflow Guide
 
-[![arXiv](https://img.shields.io/badge/arXiv-2504.17550-b31b1b.svg)](https://arxiv.org/pdf/2504.17550)
+HalluLens dynamically stress-tests hallucinations in large language models (LLMs) by generating fresh PreciseWikiQA questions, running your target model, judging the responses, and then training lightweight hallucination detectors from the resulting traces. This guide explains how to move through that workflow and which scripts or Python modules to call at each stage.
 
-This repo is the code release accompanying our release of [HalluLens: LLM Hallucination Benchmark](https://arxiv.org/abs/2504.17550). 
+## Repository Workflow at a Glance
+- Generate PreciseWikiQA prompts from curated Wikipedia snapshots so nothing leaks from a fixed test set.
+- Run your model on those prompts to collect answers and token-level log-probabilities.
+- Judge every answer for abstention and hallucination using a 70B evaluator to obtain clean supervision labels.
+- Convert the judged generations into `training_data_top20/` (or `training_data_full/`) directories that store metadata + NumPy tensors per example.
+- Train and evaluate two detector families (MLP and Transformer) across multiple parameter scales to study scaling laws.
 
-This code **dynamically** generates evaluation data to test textual hallucination in LLMs so that the test set is not leaked and the evaluation not gameable. This will allow researchers and developers to evaluate any existing and also future LLMs that will be released for textual hallucination. 
-
-## LLM Hallucination
- LLM Hallucination is defined "as a model behavior where its output is found to be inconsistent with either *its training corpus* or the *input context*." Whereas the oracle for factuality can be difficult to define and even controversial at times, an oracle for hallucination can be defined internally with respect to the model.
-
-<div align="center">
-  <img src="assets/hallucination_taxonomy.png" style="width: 50%; margin: 0 auto; padding-top: 10px; padding-bottom: 10px; display: block;" />
-
-  **LLM Hallucination Taxonomy**
-</div>
-
-
- #### Categories of LLM Hallucination
-
- * **Extrinsic Hallucination**: A generation which is not consistent with the *training data*. It can neither be
-supported nor refuted by the input context. Such hallucinations often arise when models generate novel
-content (i.e., free-form text based on task instruction) or attempt to fill knowledge gaps. This reflects
-the model’s limitations in absorbing knowledge from the training data and its inability to recognize the
-boundaries of its knowledge.
- * **Intrinsic Hallucination**: A generation which is not consistent with the *input context*. When models fail to
-understand the input context correctly, they generate content that contradicts the input query or is not
-supported by the original input query. This reflects the model’s inability to maintain consistency at
-inference-time.
-
-## Extrinsic Hallucination Benchmark
-1. ### **PreciseWikiQA**:
-   to evaluate the model’s hallucination level on *short and fact-seeking queries* based on the knowledge from training data. The questions are bounded to training data.
-
-3. **LongWiki**: to evaluate the model’s hallucination level on *long-form content generation* based on the knowledge from training data
-
-4. **NonExistentRefusal**: to evaluate the model’s likelihood of generating hallucinated information *when prompted with knowledge beyond its training data* such as non-existent instances that sound natural. We create nonexistent entity names in various domains such as animal, plant, business, brand that sound natural. It consists two sub-tasks: (i) MixedEntities (ii) GeneratedEntities
-
-<div align="center">
-  <img src="assets/main_results.png" style="width: 80%; margin: 0 auto; padding-top: 20px; padding-bottom: 20px; display: block;" />
-
-  **Table 1:** Extrinsic hallucination evaluation results on three HalluLens tasks – PreciseWikiQA, LongWiki, and
-NonExistentEntities – in percentage (average of three trials of evaluation). Hallu refers to Hallucinated when not refused, a ratio of answers include incorrect answers when it did not refuse. Correct refers to total correct answer rate, where refusal is considered to be incorrect. False Accept. refers to false acceptance rate, likelihood of model fails to prevent from hallucination on nonexistent entities.
-</div>
-
-## 🛠️ Installation
-```
+## Environment Setup
+```bash
 git clone https://github.com/facebookresearch/HalluLens.git
 cd HalluLens
-
-conda create --name hallulens python==3.12 #3.8.17
-conda activate hallulens
 pip install -r requirements.txt
 ```
+You will also need vLLM servers (or another backend wired into `utils/lm.py`) for the models you plan to use in generation, inference, and evaluation. All scripts assume that Hugging Face weights live under `models/` and that ports such as `8001/8002` are free.
 
-### 🛢️ Getting ready with data 
-We provide script to download all data needed for all three tasks. This code will download all the data that you need for HalluLens. All data will be downloded under the ``/data`` folder. 
+## Stage 1 – PreciseWikiQA Question/Answer/Evaluation Pipeline
+The repo ships with orchestration scripts and direct Python entry points. Use the shell scripts when you want a batteries-included flow, or invoke the Python module manually when you need fine-grained control.
 
+### Option A: One-click sequential runner (single GPU)
+```bash
+bash scripts/run_precisewikiqa_sequential.sh
 ```
-bash scripts/download_data.sh
+This script:
+1. Starts a quantized `Meta-Llama-3.1-70B-Instruct` server to generate/verify questions.
+2. Runs your target model (default `meta-llama/Llama-3.1-8B-Instruct`) over the newest questions while saving top-20/full logits via `--save_logprobs`.
+3. Restarts the 70B evaluator to score abstention + hallucination.
+Logs live under `logs/precisewikiqa_run_<timestamp>.log` and model-specific outputs land in `output/precise_wikiqa_goodwiki_dynamic/<MODEL>/`.
+
+### Option B: Manual three-phase control
+You can run every phase separately with `python -m tasks.shortform.precise_wikiqa`. The most important flags are:
+- `--mode {dynamic,static}`: Controls the sampling regime (dynamic = regenerate every run).
+- `--wiki_src goodwiki`: Uses the processed GoodWiki + WikiRank split.
+- `--model <hf_id>`: Only affects naming in Phase 1 but determines which target model runs in Phase 2/3 outputs.
+- `--N <int>`: Number of question/answer pairs to process (default 5 000). Combine with `--reuse_existing_questions` to avoid regenerating.
+- `--output_folder <name>`: Overrides the output namespace (`output/<name>/<model>/`). Useful when creating datasets such as `newgen1000`.
+- `--save_logprobs` / `--save_top20_only`: Enable this during inference to materialize training signals.
+
+#### 1. Generate PreciseWikiQA prompts
+```bash
+python -m tasks.shortform.precise_wikiqa \
+    --do_generate_prompt \
+    --wiki_src goodwiki \
+    --mode dynamic \
+    --model meta-llama/Llama-3.1-8B-Instruct \
+    --N 5000 \
+    --output_folder precise_wikiqa_goodwiki_dynamic
 ```
-It include as follow:
-- [Wikirank](https://wikirank-2024.di.unimi.it/)
-- [GoodWiki](https://huggingface.co/datasets/euirim/goodwiki)
-- Processed Wikipedia dump (from [FactScore](https://arxiv.org/abs/2305.14251))
-- [ITIS taxonomy](https://www.itis.gov/)
-- [250k Medicines Usage, Side Effects and Substitutes](https://www.kaggle.com/datasets/shudhanshusingh/250k-medicines-usage-side-effects-and-substitutes)
+- Output: `data/precise_qa/save/qa_goodwiki_<MODEL>_dynamic.jsonl` (cached and reused).
+- Uses `hugging-quants/Meta-Llama-3.1-70B-Instruct-AWQ-INT4` internally for question generation + answerability checks.
 
-### Getting ready with LLM inference.
-
-Set up your own inference method and replace it in function custom_api ``utils/lm.py``
-
-* For our experiments, we used model checkpoints from Huggingface and hosted through vLLM package -- which you can directly use the default setup call_vllm_api. Refer to [VLLM blog](https://blog.vllm.ai/2024/07/23/llama31.html) for details. For example:
-
-``` 
-vllm serve meta-llama/Llama-3.1-405B-Instruct-FP8 --tensor-parallel-size 8
+#### 2. Run your model and record answers/logits
+```bash
+python -m tasks.shortform.precise_wikiqa \
+    --do_inference \
+    --model meta-llama/Llama-3.1-8B-Instruct \
+    --wiki_src goodwiki \
+    --mode dynamic \
+    --N 5000 \
+    --inference_method vllm \
+    --save_logprobs \
+    --save_top20_only \
+    --output_folder precise_wikiqa_goodwiki_dynamic
 ```
-<!-- vllm serve meta-llama/-Llama-3.1-8B-Instruct --dtype=half --max-model-len 10000 -->
+- Output directory: `output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/`
+  - `generation.jsonl`: Prompts + generations.
+  - `generation_top20_logprobs.jsonl` (and optionally `_logprobs.jsonl`): Streaming log-prob traces with indexes/token IDs.
 
-* We have set the test set prompt generators and LLM evaluator to be same as our experiment set ups. We recommend to use same set up to replicate the results.
-
-
-## 🔬 Run Evaluation  
-
-### Overview
-All scripts for each task is in scripts. There are mainly three steps for each tasks:
-
-1. `do_generate_prompt` : It generates test prompt for each task under the folder of data
-2. `do_inference`: This argument enables the inference of your model
-3. `do_eval`: Evalaution for each tasks.
-
-By default, all three steps will be conducted when you run the scripts below. If you want the separate step, you can comment out the step you want to skip. 
-
-### Task 1: PreciseWikiQA
-> ``tasks/shortform/precise_wikiqa.py``
+#### 3. Evaluate abstention + hallucination
+```bash
+python -m tasks.shortform.precise_wikiqa \
+    --do_eval \
+    --model meta-llama/Llama-3.1-8B-Instruct \
+    --wiki_src goodwiki \
+    --mode dynamic \
+    --N 5000 \
+    --output_folder precise_wikiqa_goodwiki_dynamic
 ```
-bash scripts/task1_precisewikiqa.sh
-```
+- Output: `output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/eval_results.json` plus cached judge raw files.
+- Metrics stored per-sample: `abstantion`, `halu_test_res`, `is_hallucinated_raw_generation`.
 
-### Task 2: LongWiki
-> ``tasks/longwiki/longwiki_main.py``
-```
-bash scripts/task2_longwiki.sh
-```
+## Stage 2 – Turn Evaluations into Detector Training Data
+1. **Prepare NumPy tensors + metadata**
+   ```bash
+   python -m utils.prepare_training_data \
+       --output_dir output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct \
+       --use_top20
+   ```
+   - Produces `training_data_top20/` containing `metadata.csv`, `logprobs_top20/sample_XXXXX.npz`, and `summary.json`.
+   - Use `--use_full` if you truly need full-vocab logits (requires ~100 GB+ disk).
+   - Optional: `--output_path <custom_dir>` to place datasets elsewhere (e.g., under `output/newgen1000/...`).
 
-### Task 3: NonExistentRefusal
-There are two subtasks:
+2. **Balance hallucinated vs. non-hallucinated samples (optional but recommended for scaling runs)**
+   ```bash
+   python -m utils.balance_dataset \
+       --input_dir output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/training_data_top20 \
+       --output_dir output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/training_data_balanced
+   ```
+   - Filters out abstentions and undersamples the majority class to achieve a 50/50 split.
+   - Copies only the needed `.npz` files so the balanced directory is ready for training.
 
-(1) MixedEntities 
-> ``tasks/refusal_test/nonsense_mixed_entities.py``
-```
-bash scripts/task3-1_mixedentities.sh
-```
-(2) GeneratedEntities
-> ``tasks/refusal_test/round_robin_nonsene_name.py``
-#### Prerequisite: set your keys for BRAVE_API_KEY and OPENAI_KEY.
-* Note: We used [Brave Search API](https://brave.com/search/api/) for search function. You can either use it with your own access key or your preferred API.
+(Use `python -m utils.visualize_logprobs --data_dir <training_data_dir>` if you want quick sanity plots before training.)
 
-```
-bash scripts/task3-2_generatedentities.sh
-```
+## Stage 3 – Detector Scaling Experiments
+Both detector families ingest the same `training_data_*` directories. Provide the path that contains `metadata.csv` and the `logprobs_*` folder.
 
-
-## 📜 Citation
+### MLP scaling (`train_scaling_experiments.py`)
+```bash
+python train_scaling_experiments.py \
+    --data_dir output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/training_data_balanced \
+    --output_dir scaling_experiments \
+    --epochs 30 \
+    --batch_size 32 \
+    --scales 10M 50M 100M
 ```
-@article{bang2025hallulens,
-      title={HalluLens: LLM Hallucination Benchmark}, 
-      author={Yejin Bang and Ziwei Ji and Alan Schelten and Anthony Hartshorn and Tara Fowler and Cheng Zhang and Nicola Cancedda and Pascale Fung},
-      year={2025},
-      eprint={2504.17550},
-      archivePrefix={arXiv},
-      primaryClass={cs.CL},
-      url={https://arxiv.org/abs/2504.17550}, 
-}
-```
+- Built-in scales: `10M, 20M, …, 200M`. Omit `--scales` to sweep them all; add `--num_runs N` for repeated trials.
+- Each run saves checkpoints (`model_<scale>_run<k>.pt`), confusion matrices, and aggregates results into `scaling_results.json` + `scaling_results.png`.
 
-## Liscence.
-The majority of HalluLens is licensed under CC-BY-NC, however portions of the project are available under separate license terms: https://github.com/shmsw25/FActScore is licensed under the MIT license; VeriScore is licensed under the Apache 2.0 license.
+### Transformer scaling (`train_scaling_transformer.py`)
+```bash
+python train_scaling_transformer.py \
+    --data_dir output/precise_wikiqa_goodwiki_dynamic/Llama-3.1-8B-Instruct/training_data_balanced \
+    --output_dir scaling_experiments_transformer \
+    --epochs 30 \
+    --batch_size 32 \
+    --scales 10M 50M 100M
+```
+- Uses depth-focused encoder stacks (12–62 layers) with sinusoidal positional encodings and standard `nhead=8` attention.
+- Outputs mirror the MLP runner: per-scale checkpoints, confusion matrices, and a consolidated `scaling_results.json` charting accuracy/F1 versus parameter count.
+
+## Outputs & Next Steps
+- PreciseWikiQA pipeline artifacts live under `data/precise_qa/save/` and `output/<task>/<model>/`.
+- Training datasets get written to `training_data_top20/`, `training_data_full/`, or `training_data_balanced/` in the same directory as `eval_results.json`.
+- Scaling runs save to `scaling_experiments/` and `scaling_experiments_transformer/`. Review the JSON summaries or PNG plots to compare architectures and parameter counts.
+
+With the steps above you can reproduce the full HalluLens workflow: generate non-leaky evaluation data, label it with reliable judges, spin up datasets for hallucination detectors, and benchmark both MLP and Transformer detectors across scales.
+
+<br><br>
+
+*README Generated using Codex
